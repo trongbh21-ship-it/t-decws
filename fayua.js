@@ -4,32 +4,15 @@
   window.__BYPASS_VIP_V4_LOADED = true;
 
   /* =========================================================================
-   * 🔑 CẤU HÌNH KEY, BOT TELEGRAM & THÔNG TIN TÁC GIẢ
+   * 🔑 CẤU HÌNH API SERVER & THÔNG TIN TÁC GIẢ
    * ========================================================================= */
-  var AUTHOR_NAME  = 'Gzu Bypass';
-  var ZALO_CONTACT = '0388420957';
+  var AUTHOR_NAME    = 'Gzu Bypass';
+  var ZALO_CONTACT   = '0388420957';
 
-  var TG_BOT_TOKEN = '9114170629:AAFuqgKnQTThTHBfwqaqK6hQjbCN8sYOdbU';
-  var ADMIN_TG_IDS = [];
-  var KEY_SIGN_SECRET = 'TRANNAM_L4M_SECRET_2026_@VIP';
-
-  var DANH_SACH_KEY = [
-    'TRANNAM-VIP-2026',
-    'TRANNAM-KEY-001',
-    'TRANNAM-KEY-002',
-    'TRANNAM-KEY-003',
-    'TRANNAM-KEY-004',
-    'TRANNAM-KEY-005',
-    'TRANNAM-PRO-999',
-    'BYPASS-VIP-2026'
-  ];
+  var WORKER_API_URL = 'https://late-pond-dd0a.trongbh21.workers.dev';
 
   var STORAGE_KEY          = 'l4m_trannam_saved_key';
-  var STORAGE_TG_OFFSET    = 'l4m_tg_bot_offset';
-  var STORAGE_TG_ADMINS    = 'l4m_tg_bot_admins';
-  var STORAGE_TG_KEYS      = 'l4m_tg_generated_keys';
-  var STORAGE_REVOKED_KEYS = 'l4m_tg_revoked_keys';
-  var STORAGE_BOT_LOCK     = 'l4m_tg_bot_leader_lock';
+  var STORAGE_KEY_CACHE    = 'l4m_gzu_license_cache';
   var STORAGE_CUSTOM_OCR   = 'l4m_custom_ocr_api_key';
   var STORAGE_AUTO_COPY    = 'l4m_gzu_auto_copy';
   var STORAGE_AUTO_OPEN    = 'l4m_gzu_auto_open';
@@ -47,7 +30,7 @@
       CAPTCHA_TIMEOUT = 300000,
       WAIT_EXTRA_BUFFER_MS = 250,
       DEFAULT_API_HOST = 'https://s1.link4m.app',
-      SCRIPT_VER = '4.4';
+      SCRIPT_VER = '4.5';
 
   try {
     var gmInfo = typeof GM_info !== 'undefined' ? GM_info : (typeof GM !== 'undefined' && GM && GM.info ? GM.info : null),
@@ -64,8 +47,7 @@
       isReady = false,
       isLicenseValid = false,
       activeLicenseInfo = null,
-      unlockResolvers = [],
-      TAB_ID = 'tab_' + Math.random().toString(36).slice(2, 10) + '_' + Date.now();
+      unlockResolvers = [];
 
   /* ================= LƯU TRỮ DÙNG CHUNG (GM + LOCALSTORAGE) ================= */
   function readStore(key, fallback) {
@@ -131,43 +113,7 @@
     return p(d.getHours()) + ':' + p(d.getMinutes());
   }
 
-  /* ================= HỆ THỐNG KEY & XÁC THỰC CHỮ KÝ ================= */
-  function computeKeySig(payload) {
-    var str = KEY_SIGN_SECRET + '|' + payload,
-        h1 = 0x811c9dc5,
-        h2 = 0x1b873593;
-    for (var i = 0; i < str.length; i++) {
-      var ch = str.charCodeAt(i);
-      h1 ^= ch;
-      h1 = Math.imul(h1, 0x01000193);
-      h2 ^= (ch + i);
-      h2 = Math.imul(h2, 0x85ebca6b);
-    }
-    var part1 = ((h1 >>> 0) % 1679616).toString(36).toUpperCase();
-    var part2 = ((h2 >>> 0) % 1679616).toString(36).toUpperCase();
-    while (part1.length < 4) part1 = '0' + part1;
-    while (part2.length < 4) part2 = '0' + part2;
-    return part1.slice(0, 4) + part2.slice(0, 4);
-  }
-
-  function generateSignedKey(daysNum) {
-    var days = Math.max(0.01, parseFloat(daysNum) || 1);
-    var durationMs = Math.round(days * 86400000);
-    var expireAt = Date.now() + durationMs;
-    var expMin = Math.floor(expireAt / 60000);
-    var expB36 = expMin.toString(36).toUpperCase();
-    var dayTag = String(days).replace('.', '_') + 'D';
-    var nonce = Math.random().toString(36).substring(2, 6).toUpperCase();
-    while (nonce.length < 4) nonce += 'X';
-    var sig = computeKeySig(dayTag + ':' + expB36 + ':' + nonce);
-    var fullKey = 'TN-' + dayTag + '-' + expB36 + '-' + nonce + '-' + sig;
-    return {
-      key: fullKey,
-      days: days,
-      expireAt: expMin * 60000
-    };
-  }
-
+  /* ================= HỆ THỐNG XÁC THỰC KEY QUA CLOUDFLARE WORKER ================= */
   function formatRemainingTime(ms) {
     if (ms <= 0) return 'Đã hết hạn';
     var totalMin = Math.floor(ms / 60000);
@@ -179,71 +125,72 @@
     return Math.max(1, m) + ' phút';
   }
 
-  function formatDateTimeVN(ts) {
-    var d = new Date(ts);
-    function p(n) { return n < 10 ? '0' + n : '' + n; }
-    return p(d.getDate()) + '/' + p(d.getMonth() + 1) + '/' + d.getFullYear() + ' ' +
-           p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds());
-  }
-
   function readSavedKey() {
     return String(readStore(STORAGE_KEY, '')).trim();
   }
 
   function saveValidKey(k) {
     writeStore(STORAGE_KEY, k);
+    if (!k) writeStore(STORAGE_KEY_CACHE, '');
   }
 
-  function checkKeyDirect(rawKey) {
+  async function verifyKeyWithServer(rawKey) {
     var input = String(rawKey || '').trim().toUpperCase();
     if (!input) {
       return { ok: false, msg: 'Vui lòng nhập Key để mở khóa!' };
     }
 
-    var revoked = readJsonStore(STORAGE_REVOKED_KEYS, []);
-    if (Array.isArray(revoked) && revoked.indexOf(input) !== -1) {
-      return { ok: false, msg: 'Key này đã bị Admin thu hồi!' };
+    var baseUrl = String(WORKER_API_URL || '').replace(/\/+$/, '');
+    if (!baseUrl || baseUrl.indexOf('your-subdomain.workers.dev') !== -1) {
+      return { ok: false, msg: 'Chưa cấu hình WORKER_API_URL trong code script!' };
     }
 
-    for (var i = 0; i < DANH_SACH_KEY.length; i++) {
-      var validItem = String(DANH_SACH_KEY[i] || '').trim().toUpperCase();
-      if (validItem && input === validItem) {
-        return { ok: true, key: validItem, permanent: true, label: 'VIP Vĩnh viễn' };
-      }
-    }
+    try {
+      var res = await httpRequest(baseUrl + '/verify?key=' + encodeURIComponent(input), {
+        method: 'GET',
+        timeout: 12000,
+        headers: { 'accept': 'application/json' }
+      });
 
-    var m = /^TN-([0-9_]+D)-([0-9A-Z]+)-([0-9A-Z]{4})-([0-9A-Z]{8})$/.exec(input);
-    if (m) {
-      var dayTag = m[1],
-          expB36 = m[2],
-          nonce = m[3],
-          sig = m[4],
-          expectedSig = computeKeySig(dayTag + ':' + expB36 + ':' + nonce);
-
-      if (sig === expectedSig) {
-        var expMin = parseInt(expB36, 36);
-        var expireAt = expMin * 60000;
-        var rem = expireAt - Date.now();
-        if (rem <= 0) {
-          return {
-            ok: false,
-            msg: 'Key đã hết hạn lúc ' + formatDateTimeVN(expireAt) + '! Liên hệ Zalo ' + ZALO_CONTACT + ' để gia hạn.'
-          };
-        }
-        return {
+      var data = JSON.parse((res && res.responseText) || '{}');
+      if (data && data.ok) {
+        var info = {
           ok: true,
           key: input,
-          permanent: false,
-          expireAt: expireAt,
-          label: 'Còn ' + formatRemainingTime(rem)
+          permanent: !!data.permanent,
+          expireAt: data.expireAt || 0,
+          label: data.label || (data.permanent ? 'VIP Vĩnh viễn' : 'Đã kích hoạt'),
+          verifiedAt: Date.now()
         };
+        writeJsonStore(STORAGE_KEY_CACHE, info);
+        return info;
       }
-    }
 
-    return {
-      ok: false,
-      msg: 'Key không đúng! Liên hệ Zalo ' + ZALO_CONTACT + ' để mua Key.'
-    };
+      // Key không hợp lệ / hết hạn / bị thu hồi -> xóa cache ngay
+      writeStore(STORAGE_KEY_CACHE, '');
+      return {
+        ok: false,
+        msg: (data && data.msg) || 'Key không hợp lệ! Liên hệ Zalo ' + ZALO_CONTACT + ' để mua Key.'
+      };
+    } catch (err) {
+      // Dự phòng nếu server tạm thời gián đoạn mạng (dùng cache tối đa 15 phút nếu key chưa hết hạn)
+      var cached = readJsonStore(STORAGE_KEY_CACHE, null);
+      if (cached && cached.ok && cached.key === input && (Date.now() - (cached.verifiedAt || 0)) < 15 * 60000) {
+        if (cached.permanent || (cached.expireAt && cached.expireAt > Date.now())) {
+          return {
+            ok: true,
+            key: input,
+            permanent: cached.permanent,
+            expireAt: cached.expireAt,
+            label: cached.permanent ? 'VIP Vĩnh viễn' : ('Còn ' + formatRemainingTime(cached.expireAt - Date.now()))
+          };
+        }
+      }
+      return {
+        ok: false,
+        msg: 'Không thể kết nối máy chủ kiểm tra Key (' + formatErr(err) + ')'
+      };
+    }
   }
 
   function applyLicenseState(unlocked, info) {
@@ -261,6 +208,7 @@
         ui.keyBadge.style.display = 'none';
       }
     }
+    syncControls();
     renderHistory();
     if (isLicenseValid) {
       while (unlockResolvers.length > 0) {
@@ -276,208 +224,6 @@
       unlockResolvers.push(resolve);
     });
   }
-
-  /* ================= BOT TELEGRAM CHẠY TRỰC TIẾP TRONG FILE ================= */
-  function tgApiCall(method, params) {
-    if (!TG_BOT_TOKEN || TG_BOT_TOKEN.indexOf(':') === -1) {
-      return Promise.reject(new Error('Thiếu TG_BOT_TOKEN'));
-    }
-    var url = 'https://api.telegram.org/bot' + TG_BOT_TOKEN + '/' + method;
-    var form = new URLSearchParams();
-    if (params) {
-      Object.keys(params).forEach(function (k) {
-        if (params[k] !== undefined && params[k] !== null) {
-          form.set(k, String(params[k]));
-        }
-      });
-    }
-    return httpRequest(url, {
-      method: 'POST',
-      timeout: 15000,
-      headers: { 'content-type': 'application/x-www-form-urlencoded' },
-      data: form.toString()
-    }).then(function (res) {
-      var json = JSON.parse((res && res.responseText) || '{}');
-      if (!json.ok) throw new Error(json.description || 'Telegram API Error');
-      return json.result;
-    });
-  }
-
-  function isAuthorizedAdmin(chatId, userId) {
-    var savedAdmins = readJsonStore(STORAGE_TG_ADMINS, []);
-    var allAdmins = [].concat(ADMIN_TG_IDS || [], Array.isArray(savedAdmins) ? savedAdmins : []);
-    var cid = String(chatId || ''), uid = String(userId || '');
-    if (allAdmins.length === 0) {
-      var autoList = [uid || cid];
-      writeJsonStore(STORAGE_TG_ADMINS, autoList);
-      return true;
-    }
-    for (var i = 0; i < allAdmins.length; i++) {
-      var a = String(allAdmins[i]);
-      if (a === cid || a === uid) return true;
-    }
-    return false;
-  }
-
-  async function handleTelegramMessage(msg) {
-    if (!msg || !msg.text || !msg.chat) return;
-    var chatId = msg.chat.id;
-    var userId = msg.from ? msg.from.id : chatId;
-    var text = String(msg.text || '').trim();
-
-    var getKeyMatch = /^\/?getkey\s*["'“”]?(\d+(?:\.\d+)?)["'“”]?\s*$/i.exec(text);
-    var isHelp = /^\/?(start|help)$/i.test(text);
-    var isGetKeyNoArg = /^\/?getkey\s*$/i.test(text);
-    var isListKey = /^\/?listkey$/i.test(text);
-    var delKeyMatch = /^\/?delkey\s+([A-Za-z0-9_-]+)$/i.exec(text);
-
-    if (!getKeyMatch && !isHelp && !isGetKeyNoArg && !isListKey && !delKeyMatch) return;
-
-    if (!isAuthorizedAdmin(chatId, userId)) {
-      await tgApiCall('sendMessage', {
-        chat_id: chatId,
-        text: '⛔ Bạn không có quyền Admin sử dụng Bot này!\n(ID của bạn: ' + userId + ')'
-      }).catch(function () {});
-      return;
-    }
-
-    if (isHelp || isGetKeyNoArg) {
-      var helpTxt =
-        '🤖 <b>BOT QUẢN LÝ KEY BYPASS VIP</b>\n' +
-        '👤 Admin: <b>' + escapeHtml(AUTHOR_NAME) + '</b>\n\n' +
-        '📌 <b>Cú pháp lấy Key:</b>\n' +
-        '• <code>getkey"30"</code> hoặc <code>getkey "30"</code> → Tạo key 30 ngày\n' +
-        '• <code>getkey 7</code> → Tạo key 7 ngày\n' +
-        '• <code>listkey</code> → Xem danh sách key đã tạo\n' +
-        '• <code>delkey MÃ_KEY</code> → Thu hồi key';
-      await tgApiCall('sendMessage', {
-        chat_id: chatId,
-        parse_mode: 'HTML',
-        text: helpTxt
-      }).catch(function () {});
-      return;
-    }
-
-    if (getKeyMatch) {
-      var days = parseFloat(getKeyMatch[1]);
-      if (isNaN(days) || days <= 0 || days > 3650) {
-        await tgApiCall('sendMessage', {
-          chat_id: chatId,
-          text: '⚠️ Số ngày không hợp lệ (chỉ nhận từ 0.1 đến 3650 ngày).'
-        }).catch(function () {});
-        return;
-      }
-
-      var gen = generateSignedKey(days);
-      var keyList = readJsonStore(STORAGE_TG_KEYS, []);
-      if (!Array.isArray(keyList)) keyList = [];
-      keyList.unshift({
-        key: gen.key,
-        days: gen.days,
-        createdAt: Date.now(),
-        expireAt: gen.expireAt
-      });
-      if (keyList.length > 50) keyList = keyList.slice(0, 50);
-      writeJsonStore(STORAGE_TG_KEYS, keyList);
-
-      var reply =
-        '✅ <b>TẠO KEY THÀNH CÔNG!</b>\n\n' +
-        '🔑 <b>Key:</b> <code>' + gen.key + '</code>\n' +
-        '⏳ <b>Thời hạn:</b> ' + gen.days + ' ngày\n' +
-        '📅 <b>Hết hạn lúc:</b> ' + formatDateTimeVN(gen.expireAt) + '\n' +
-        '👤 <b>Tác giả:</b> ' + escapeHtml(AUTHOR_NAME);
-
-      await tgApiCall('sendMessage', {
-        chat_id: chatId,
-        parse_mode: 'HTML',
-        text: reply
-      }).catch(function () {});
-      return;
-    }
-
-    if (isListKey) {
-      var list = readJsonStore(STORAGE_TG_KEYS, []);
-      if (!Array.isArray(list) || list.length === 0) {
-        await tgApiCall('sendMessage', {
-          chat_id: chatId,
-          text: '📭 Chưa có key nào được tạo từ bot trên trình duyệt này.'
-        }).catch(function () {});
-        return;
-      }
-      var lines = ['📋 <b>DANH SÁCH KEY GẦN ĐÂY:</b>\n'];
-      var now = Date.now();
-      for (var i = 0; i < Math.min(list.length, 15); i++) {
-        var item = list[i];
-        var st = item.expireAt > now ? ('Còn ' + formatRemainingTime(item.expireAt - now)) : 'Hết hạn';
-        lines.push((i + 1) + '. <code>' + item.key + '</code> (' + item.days + 'd - ' + st + ')');
-      }
-      await tgApiCall('sendMessage', {
-        chat_id: chatId,
-        parse_mode: 'HTML',
-        text: lines.join('\n')
-      }).catch(function () {});
-      return;
-    }
-
-    if (delKeyMatch) {
-      var targetKey = delKeyMatch[1].toUpperCase();
-      var rev = readJsonStore(STORAGE_REVOKED_KEYS, []);
-      if (!Array.isArray(rev)) rev = [];
-      if (rev.indexOf(targetKey) === -1) rev.push(targetKey);
-      writeJsonStore(STORAGE_REVOKED_KEYS, rev);
-
-      await tgApiCall('sendMessage', {
-        chat_id: chatId,
-        parse_mode: 'HTML',
-        text: '🗑️ Đã thu hồi Key: <code>' + targetKey + '</code>'
-      }).catch(function () {});
-    }
-  }
-
-  function acquireBotLeaderLock() {
-    var now = Date.now();
-    var lock = readJsonStore(STORAGE_BOT_LOCK, null);
-    if (!lock || lock.tabId === TAB_ID || (now - lock.ts) > 7000) {
-      writeJsonStore(STORAGE_BOT_LOCK, { tabId: TAB_ID, ts: now });
-      return true;
-    }
-    return false;
-  }
-
-  function startTelegramBotWorker() {
-    if (!TG_BOT_TOKEN || TG_BOT_TOKEN.indexOf(':') === -1) return;
-    var polling = false;
-
-    async function pollOnce() {
-      if (polling) return;
-      if (!acquireBotLeaderLock()) return;
-      polling = true;
-      try {
-        var offset = parseInt(readStore(STORAGE_TG_OFFSET, '0'), 10) || 0;
-        var updates = await tgApiCall('getUpdates', {
-          offset: offset,
-          limit: 20,
-          timeout: 0
-        });
-        if (Array.isArray(updates) && updates.length > 0) {
-          var maxId = offset;
-          for (var i = 0; i < updates.length; i++) {
-            var upd = updates[i];
-            if (upd.update_id >= maxId) maxId = upd.update_id + 1;
-            writeStore(STORAGE_TG_OFFSET, maxId);
-            await handleTelegramMessage(upd.message || upd.edited_message);
-          }
-        }
-      } catch (e) {
-      } finally {
-        polling = false;
-      }
-    }
-
-    pollOnce();
-    setInterval(pollOnce, 3000);
-  }
-  /* ===================================================================== */
 
   function trunc(str, len) {
     if (!str) return '';
@@ -526,7 +272,19 @@
   statusType = '',
   showSpin = true,
   timers = {},
-  timerSeq = 0;
+  timerSeq = 0,
+  statusTicker = null;
+
+  function startStatusTicker() {
+    if (statusTicker) return;
+    statusTicker = setInterval(renderStatus, 200);
+  }
+
+  function stopStatusTicker() {
+    if (!statusTicker) return;
+    clearInterval(statusTicker);
+    statusTicker = null;
+  }
 
   function escapeHtml(str) {
     return String(str).replace(/[&<>"]/g, function (ch) {
@@ -671,7 +429,6 @@
 }
 .panel > * { position: relative; z-index: 1; }
 
-/* Header kiểu iOS 26/27 Liquid Glass */
 .head {
   display: flex;
   align-items: center;
@@ -746,7 +503,6 @@
 .min:hover { background: rgba(255, 255, 255, 0.22); }
 .min:active { transform: scale(.92); }
 
-/* Status Pill Row */
 .status {
   position: relative;
   display: flex;
@@ -839,7 +595,6 @@
 }
 .cd.urgent .cddot { background: #fca5a5; box-shadow: 0 0 8px rgba(252, 165, 165, 0.9); }
 
-/* Glass Banners */
 .notice, .codebox, .cfbox {
   display: none;
   margin: 10px 14px 0;
@@ -893,7 +648,6 @@
 }
 .cfbox.on { display: flex; animation: lg-in .22s ease; }
 
-/* Key Gate */
 .keygate { padding: 13px 14px 12px; display: flex; flex-direction: column; gap: 10px; }
 .kbox {
   padding: 11px 13px;
@@ -938,7 +692,6 @@
 .zcopy:active { transform: scale(.96); }
 .kmsg { font-size: 12px; font-weight: 500; color: #fca5a5; min-height: 16px; padding: 0 4px; }
 
-/* Input & Liquid Glass Primary Button */
 .inputrow { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px 8px; }
 .urlwrap {
   display: flex;
@@ -993,7 +746,6 @@
 .go:active:not(:disabled) { transform: scale(.98); }
 .go:disabled { opacity: .42; cursor: not-allowed; box-shadow: none; }
 
-/* iOS Liquid Glass Toggle Pills */
 .opts { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 2px 14px 10px; }
 .opt {
   display: inline-flex;
@@ -1048,7 +800,6 @@
 }
 .opt input[type="checkbox"]:checked::after { transform: translateX(14px); }
 
-/* Result Card */
 .result {
   margin: 0 14px 10px;
   display: none;
@@ -1109,7 +860,6 @@
 }
 .rbtn.open:hover { background: rgba(255, 255, 255, 0.22); }
 
-/* History Drawer */
 .hist {
   margin: 0 14px 10px;
   border-radius: 18px;
@@ -1212,7 +962,6 @@
 }
 .hclear:hover { text-decoration: underline; }
 
-/* Footer */
 .foot {
   display: flex;
   align-items: center;
@@ -1244,7 +993,6 @@
 @keyframes lg-in { from { opacity: 0; transform: translateY(5px) } to { opacity: 1; transform: none } }
 @keyframes lg-pop { from { opacity: 0; transform: translateY(12px) scale(.96) } to { opacity: 1; transform: none } }
 
-/* Floating Liquid Glass Orb (FAB) */
 .fab {
   width: 54px;
   height: 54px;
@@ -1400,7 +1148,6 @@
     ui.histList = shadow.getElementById('histList');
     ui.histClear = shadow.getElementById('histClear');
 
-    /* --- Khởi tạo trạng thái checkbox Auto Copy / Auto Open --- */
     ui.autoCopyChk.checked = readBoolStore(STORAGE_AUTO_COPY, true);
     ui.autoOpenChk.checked = readBoolStore(STORAGE_AUTO_OPEN, false);
     ui.autoCopyChk.addEventListener('change', function () {
@@ -1410,7 +1157,6 @@
       writeStore(STORAGE_AUTO_OPEN, ui.autoOpenChk.checked ? '1' : '0');
     });
 
-    /* --- Lịch sử link --- */
     ui.histToggle.addEventListener('click', function () {
       ui.histOpen = !ui.histOpen;
       renderHistory();
@@ -1418,7 +1164,7 @@
     });
     ui.histClear.addEventListener('click', clearHistoryList);
 
-    /* --- Kéo thả Panel (Chuột + Cảm ứng Mobile) --- */
+    /* --- Kéo thả Panel --- */
     var headEl = shadow.getElementById('panelHead');
     var dragState = { active: false, startX: 0, startY: 0, origLeft: 0, origTop: 0 };
 
@@ -1448,9 +1194,7 @@
       host.style.top = Math.min(Math.max(4, dragState.origTop + dy), maxTop) + 'px';
     }
 
-    function endDrag() {
-      dragState.active = false;
-    }
+    function endDrag() { dragState.active = false; }
 
     headEl.addEventListener('mousedown', function (e) {
       if (e.button !== 0) return;
@@ -1477,17 +1221,27 @@
     shadow.getElementById('btnMin').addEventListener('click', function () { togglePanel(false); });
     ui.fab.addEventListener('click', function () { togglePanel(true); });
 
-    function handleActivateKey() {
-      var res = checkKeyDirect(ui.keyInput.value);
-      if (!res.ok) {
-        if (ui.keyMsg) ui.keyMsg.textContent = res.msg;
-        setStatus('🔒 Key không hợp lệ', false, 'err');
-        return;
-      }
+    async function handleActivateKey() {
+      if (ui.keyBtn.disabled) return;
+      ui.keyBtn.disabled = true;
+      ui.keyBtn.textContent = 'Đang kiểm tra…';
       if (ui.keyMsg) ui.keyMsg.textContent = '';
-      saveValidKey(res.key);
-      setStatus('✓ Mở khóa thành công! (' + res.label + ')', true, 'ok');
-      applyLicenseState(true, res);
+      setStatus('Đang xác thực Key với máy chủ…', true, 'info');
+
+      try {
+        var res = await verifyKeyWithServer(ui.keyInput.value);
+        if (!res.ok) {
+          if (ui.keyMsg) ui.keyMsg.textContent = res.msg;
+          setStatus('🔒 Key không hợp lệ', false, 'err');
+          return;
+        }
+        saveValidKey(res.key);
+        setStatus('✓ Mở khóa thành công! (' + res.label + ')', true, 'ok');
+        applyLicenseState(true, res);
+      } finally {
+        ui.keyBtn.disabled = false;
+        ui.keyBtn.textContent = 'Mở khóa Tool';
+      }
     }
 
     ui.keyBtn.addEventListener('click', handleActivateKey);
@@ -1558,7 +1312,6 @@
       if (u) openUrlSafely(u);
     });
 
-    setInterval(renderStatus, 200);
     togglePanel(true);
     syncControls();
     renderHistory();
@@ -1581,12 +1334,14 @@
   function renderStatus() {
     if (!ui.statusText) return;
     if (ui.spin) ui.spin.className = 'spin' + (showSpin ? ' on' : '');
-    var now = Date.now(), active = null;
+    var now = Date.now(), active = null, hasTimers = false;
     for (var k in timers) {
+      hasTimers = true;
       var item = timers[k];
       if (!active || item.end < active.end) active = item;
     }
     if (active) {
+      startStatusTicker();
       var sec = Math.max(0, Math.ceil((active.end - now) / 1000)),
           fmt = sec >= 60 ? Math.floor(sec / 60) + ':' + ('0' + (sec % 60)).slice(-2) : sec + 's';
       ui.statusText.className = '';
@@ -1598,6 +1353,7 @@
         ui.cdfill.style.width = pct + '%';
       }
     } else {
+      if (!hasTimers) stopStatusTicker();
       if (ui.cdfill) ui.cdfill.style.width = '0%';
       ui.statusText.className = 'stx' + (statusType ? ' ' + statusType : '');
       ui.statusText.textContent = statusMsg;
@@ -1704,7 +1460,6 @@
       ui.codeVal.textContent = codeStr;
       ui.codeBox.classList.add('on');
     }
-    try { copyText(codeStr); } catch (e) {}
 
     var inp = findCodeInputOnPage();
     if (inp) {
@@ -1819,6 +1574,7 @@
     if (label) {
       tid = 'cd' + (++timerSeq);
       timers[tid] = { label: label, end: Date.now() + ms, dur: Math.max(1, ms) };
+      renderStatus();
     }
     return new Promise(function (resolve) {
       var end = Date.now() + ms, done = false, timer = null;
@@ -1845,7 +1601,10 @@
       window.addEventListener('focus', onVis);
       tick();
     }).then(function (res) {
-      if (tid) delete timers[tid];
+      if (tid) {
+        delete timers[tid];
+        renderStatus();
+      }
       return res;
     });
   }
@@ -2696,133 +2455,48 @@
     };
   }
 
-  /* ================= SANDBOX GIẢ LẬP ĐẦY ĐỦ & DỰ PHÒNG CHỐNG CSP ================= */
-  function fallbackParseJscdChallenge(jsCode, jscdObj) {
-    var out = Object.assign({}, jscdObj || {});
+  /* ================= BỘ PHÂN TÍCH CHALLENGE AN TOÀN (KHÔNG DÙNG EVAL) ================= */
+  function evalClientChallenge(jsCode, scopeVars) {
+    var out = Object.assign({}, (scopeVars && scopeVars.jscd) || {});
+    if (!jsCode || !String(jsCode).trim()) {
+      return { ok: true, empty: true, jscd: out };
+    }
     try {
-      var assignRe = /\bjscd(?:\.([A-Za-z_$][\w$]*)|\[\s*['"]([^'"]+)['"]\s*\])\s*=\s*['"]([^'"]+)['"]/g, m;
-      while ((m = assignRe.exec(jsCode)) !== null) {
+      var decoded = decodeJsEscapes(jsCode);
+      var localVars = {};
+      var varRe = /\b(?:var|let|const)\s+([A-Za-z_$][\w$]*)\s*=\s*(['"])(.*?)\2/g, vm;
+      while ((vm = varRe.exec(decoded)) !== null) {
+        localVars[vm[1]] = vm[3];
+      }
+      var numRe = /\b(?:var|let|const)\s+([A-Za-z_$][\w$]*)\s*=\s*(-?\d+(?:\.\d+)?)\b/g, nm;
+      while ((nm = numRe.exec(decoded)) !== null) {
+        localVars[nm[1]] = Number(nm[2]);
+      }
+
+      // Gán chuỗi trực tiếp: jscd.prop = "val" hoặc jscd["prop"] = "val"
+      var strAssignRe = /\bjscd(?:\.([A-Za-z_$][\w$]*)|\[\s*['"]([^'"]+)['"]\s*\])\s*=\s*(['"])(.*?)\3/g, m;
+      while ((m = strAssignRe.exec(decoded)) !== null) {
         var key = m[1] || m[2];
-        if (key) out[key] = decodeJsEscapes(m[3]);
+        if (key) out[key] = m[4];
+      }
+
+      // Gán số trực tiếp: jscd.prop = 123
+      var numAssignRe = /\bjscd(?:\.([A-Za-z_$][\w$]*)|\[\s*['"]([^'"]+)['"]\s*\])\s*=\s*(-?\d+(?:\.\d+)?)\b/g, mn;
+      while ((mn = numAssignRe.exec(decoded)) !== null) {
+        var nKey = mn[1] || mn[2];
+        if (nKey) out[nKey] = Number(mn[3]);
+      }
+
+      // Gán qua biến cục bộ: jscd.prop = varName hoặc jscd[varKey] = varVal
+      var varAssignRe = /\bjscd(?:\.([A-Za-z_$][\w$]*)|\[\s*([A-Za-z_$][\w$]*)\s*\])\s*=\s*([A-Za-z_$][\w$]*)\s*;/g, mv;
+      while ((mv = varAssignRe.exec(decoded)) !== null) {
+        var resolvedKey = mv[1] || localVars[mv[2]];
+        if (resolvedKey && Object.prototype.hasOwnProperty.call(localVars, mv[3])) {
+          out[resolvedKey] = localVars[mv[3]];
+        }
       }
     } catch (e) {}
-    return out;
-  }
-
-  function evalClientChallenge(jsCode, scopeVars) {
-    if (!jsCode || !String(jsCode).trim()) {
-      return { ok: true, empty: true, value: undefined, jscd: scopeVars.jscd };
-    }
-    try {
-      var targetUrlObj = new URL(currentTargetUrl),
-          simScrollY = Math.floor(Math.random() * 450) + 280,
-          cookieJar = '',
-          fakeLocation = {
-            href: targetUrlObj.href,
-            origin: targetUrlObj.origin,
-            protocol: targetUrlObj.protocol,
-            host: targetUrlObj.host,
-            hostname: targetUrlObj.hostname,
-            port: targetUrlObj.port,
-            pathname: targetUrlObj.pathname,
-            search: targetUrlObj.search,
-            hash: targetUrlObj.hash,
-            toString: function () { return targetUrlObj.href; }
-          },
-          fakeDocEl = {
-            scrollTop: simScrollY,
-            scrollHeight: 2800,
-            clientHeight: 820
-          },
-          fakeBody = {
-            scrollTop: simScrollY,
-            scrollHeight: 2800,
-            clientHeight: 820,
-            appendChild: function () {},
-            removeChild: function () {}
-          },
-          fakeNavigator = {
-            userAgent: navigator.userAgent,
-            language: 'vi-VN',
-            languages: ['vi-VN', 'vi', 'en-US', 'en'],
-            platform: navigator.platform || 'Win32',
-            cookieEnabled: true,
-            webdriver: false
-          },
-          fakeScreen = {
-            width: screen.width || 1920,
-            height: screen.height || 1080,
-            availWidth: screen.availWidth || screen.width || 1920,
-            availHeight: screen.availHeight || screen.height || 1040,
-            colorDepth: 24,
-            pixelDepth: 24
-          },
-          fakeDocument;
-
-      try {
-        fakeDocument = new Proxy(document, {
-          get: function (target, prop) {
-            if (prop === 'URL' || prop === 'documentURI') return targetUrlObj.href;
-            if (prop === 'domain') return targetUrlObj.hostname;
-            if (prop === 'referrer') return needGoogleRef ? 'https://www.google.com/' : '';
-            if (prop === 'location') return fakeLocation;
-            if (prop === 'documentElement') return fakeDocEl;
-            if (prop === 'body') return fakeBody;
-            if (prop === 'cookie') return cookieJar;
-            var val = target[prop];
-            return typeof val === 'function' ? val.bind(target) : val;
-          },
-          set: function (target, prop, val) {
-            if (prop === 'cookie') {
-              cookieJar = String(val);
-              return true;
-            }
-            return true;
-          }
-        });
-      } catch (proxyErr) {
-        fakeDocument = {
-          URL: targetUrlObj.href,
-          documentURI: targetUrlObj.href,
-          domain: targetUrlObj.hostname,
-          referrer: needGoogleRef ? 'https://www.google.com/' : '',
-          location: fakeLocation,
-          documentElement: fakeDocEl,
-          body: fakeBody,
-          cookie: cookieJar,
-          getElementById: function () { return null; },
-          querySelector: function () { return null; },
-          querySelectorAll: function () { return []; }
-        };
-      }
-
-      var keys = Object.keys(scopeVars || {}),
-          prologue =
-            'var scrollY = ' + simScrollY + ', pageYOffset = ' + simScrollY + ';\n' +
-            'var innerWidth = 1366, innerHeight = 768, outerWidth = 1366, outerHeight = 820;\n';
-      for (var i = 0; i < keys.length; i++) {
-        prologue += 'var ' + keys[i] + ' = ' + JSON.stringify(scopeVars[keys[i]]) + ';\n';
-      }
-
-      var runner = new Function(
-        'location',
-        'document',
-        'navigator',
-        'screen',
-        prologue +
-        String(jsCode) + '\n;' +
-        'return { r: (typeof __r !== "undefined" ? __r : undefined), jscd: (typeof jscd !== "undefined" ? jscd : null) };'
-      );
-      var out = runner.call(pageWin, fakeLocation, fakeDocument, fakeNavigator, fakeScreen);
-      return { ok: true, value: out.r, jscd: out.jscd || scopeVars.jscd };
-    } catch (e) {
-      var parsedFallback = fallbackParseJscdChallenge(jsCode, scopeVars.jscd);
-      return {
-        ok: false,
-        err: e && e.message ? e.message : String(e),
-        jscd: parsedFallback
-      };
-    }
+    return { ok: true, jscd: out };
   }
 
   function detectBrowser() {
@@ -3215,6 +2889,7 @@
   async function waitRecaptchaSolved() {
     var tid = 'recaptcha';
     timers[tid] = { label: '', end: Date.now() + CAPTCHA_TIMEOUT, dur: CAPTCHA_TIMEOUT };
+    renderStatus();
     setStatus('👉 Hãy tick xác minh reCaptcha trên trang…', true);
     var start = Date.now();
     try {
@@ -3225,6 +2900,7 @@
       }
     } finally {
       delete timers[tid];
+      renderStatus();
     }
     return null;
   }
@@ -3487,6 +3163,7 @@
   async function waitInstructionWrapper() {
     var tid = 'wrapper';
     timers[tid] = { label: 'Chờ nội dung trang', end: Date.now() + WRAPPER_TIMEOUT };
+    renderStatus();
     setStatus('Chờ nội dung hướng dẫn…', true);
     var start = Date.now(), wrapper = null, blockedByCaptcha = false;
 
@@ -3523,6 +3200,7 @@
       });
     } finally {
       delete timers[tid];
+      renderStatus();
     }
 
     if (blockedByCaptcha) {
@@ -3571,16 +3249,25 @@
       return;
     }
 
-    startTelegramBotWorker();
     mountUI();
 
-    var saved = readSavedKey(),
-        check = checkKeyDirect(saved);
-    applyLicenseState(check.ok, check.ok ? check : null);
-
     (async function () {
+      var saved = readSavedKey();
+      if (saved) {
+        if (ui.keyInput) ui.keyInput.value = saved;
+        setStatus('Đang kiểm tra Key đã lưu…', true, 'info');
+        var check = await verifyKeyWithServer(saved);
+        applyLicenseState(check.ok, check.ok ? check : null);
+        if (!check.ok) {
+          if (ui.keyMsg) ui.keyMsg.textContent = check.msg;
+          setStatus('🔒 ' + check.msg, false, 'warn');
+        }
+      } else {
+        applyLicenseState(false, null);
+        setStatus('🔒 Vui lòng nhập Key để mở khóa tool', false, 'warn');
+      }
+
       if (!isLicenseValid) {
-        setStatus(check.msg && saved ? ('🔒 ' + check.msg) : '🔒 Vui lòng nhập Key để mở khóa tool', false, 'warn');
         await waitForKeyUnlock();
       }
       await waitCloudflare();
