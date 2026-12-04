@@ -2455,12 +2455,9 @@
     };
   }
 
-  /* ================= BỘ PHÂN TÍCH CHALLENGE AN TOÀN (KHÔNG DÙNG EVAL) ================= */
-  function evalClientChallenge(jsCode, scopeVars) {
-    var out = Object.assign({}, (scopeVars && scopeVars.jscd) || {});
-    if (!jsCode || !String(jsCode).trim()) {
-      return { ok: true, empty: true, jscd: out };
-    }
+  /* ================= SANDBOX GIẢ LẬP ĐẦY ĐỦ & DỰ PHÒNG CHỐNG CSP ================= */
+  function fallbackParseJscdChallenge(jsCode, jscdObj) {
+    var out = Object.assign({}, jscdObj || {});
     try {
       var decoded = decodeJsEscapes(jsCode);
       var localVars = {};
@@ -2473,21 +2470,18 @@
         localVars[nm[1]] = Number(nm[2]);
       }
 
-      // Gán chuỗi trực tiếp: jscd.prop = "val" hoặc jscd["prop"] = "val"
       var strAssignRe = /\bjscd(?:\.([A-Za-z_$][\w$]*)|\[\s*['"]([^'"]+)['"]\s*\])\s*=\s*(['"])(.*?)\3/g, m;
       while ((m = strAssignRe.exec(decoded)) !== null) {
         var key = m[1] || m[2];
         if (key) out[key] = m[4];
       }
 
-      // Gán số trực tiếp: jscd.prop = 123
       var numAssignRe = /\bjscd(?:\.([A-Za-z_$][\w$]*)|\[\s*['"]([^'"]+)['"]\s*\])\s*=\s*(-?\d+(?:\.\d+)?)\b/g, mn;
       while ((mn = numAssignRe.exec(decoded)) !== null) {
         var nKey = mn[1] || mn[2];
         if (nKey) out[nKey] = Number(mn[3]);
       }
 
-      // Gán qua biến cục bộ: jscd.prop = varName hoặc jscd[varKey] = varVal
       var varAssignRe = /\bjscd(?:\.([A-Za-z_$][\w$]*)|\[\s*([A-Za-z_$][\w$]*)\s*\])\s*=\s*([A-Za-z_$][\w$]*)\s*;/g, mv;
       while ((mv = varAssignRe.exec(decoded)) !== null) {
         var resolvedKey = mv[1] || localVars[mv[2]];
@@ -2496,7 +2490,123 @@
         }
       }
     } catch (e) {}
-    return { ok: true, jscd: out };
+    return out;
+  }
+
+  function evalClientChallenge(jsCode, scopeVars) {
+    if (!jsCode || !String(jsCode).trim()) {
+      return { ok: true, empty: true, value: undefined, jscd: scopeVars.jscd };
+    }
+    try {
+      var targetUrlObj = new URL(currentTargetUrl),
+          simScrollY = Math.floor(Math.random() * 450) + 280,
+          cookieJar = '',
+          fakeLocation = {
+            href: targetUrlObj.href,
+            origin: targetUrlObj.origin,
+            protocol: targetUrlObj.protocol,
+            host: targetUrlObj.host,
+            hostname: targetUrlObj.hostname,
+            port: targetUrlObj.port,
+            pathname: targetUrlObj.pathname,
+            search: targetUrlObj.search,
+            hash: targetUrlObj.hash,
+            toString: function () { return targetUrlObj.href; }
+          },
+          fakeDocEl = {
+            scrollTop: simScrollY,
+            scrollHeight: 2800,
+            clientHeight: 820
+          },
+          fakeBody = {
+            scrollTop: simScrollY,
+            scrollHeight: 2800,
+            clientHeight: 820,
+            appendChild: function () {},
+            removeChild: function () {}
+          },
+          fakeNavigator = {
+            userAgent: navigator.userAgent,
+            language: 'vi-VN',
+            languages: ['vi-VN', 'vi', 'en-US', 'en'],
+            platform: navigator.platform || 'Win32',
+            cookieEnabled: true,
+            webdriver: false
+          },
+          fakeScreen = {
+            width: screen.width || 1920,
+            height: screen.height || 1080,
+            availWidth: screen.availWidth || screen.width || 1920,
+            availHeight: screen.availHeight || screen.height || 1040,
+            colorDepth: 24,
+            pixelDepth: 24
+          },
+          fakeDocument;
+
+      try {
+        fakeDocument = new Proxy(document, {
+          get: function (target, prop) {
+            if (prop === 'URL' || prop === 'documentURI') return targetUrlObj.href;
+            if (prop === 'domain') return targetUrlObj.hostname;
+            if (prop === 'referrer') return needGoogleRef ? 'https://www.google.com/' : '';
+            if (prop === 'location') return fakeLocation;
+            if (prop === 'documentElement') return fakeDocEl;
+            if (prop === 'body') return fakeBody;
+            if (prop === 'cookie') return cookieJar;
+            var val = target[prop];
+            return typeof val === 'function' ? val.bind(target) : val;
+          },
+          set: function (target, prop, val) {
+            if (prop === 'cookie') {
+              cookieJar = String(val);
+              return true;
+            }
+            return true;
+          }
+        });
+      } catch (proxyErr) {
+        fakeDocument = {
+          URL: targetUrlObj.href,
+          documentURI: targetUrlObj.href,
+          domain: targetUrlObj.hostname,
+          referrer: needGoogleRef ? 'https://www.google.com/' : '',
+          location: fakeLocation,
+          documentElement: fakeDocEl,
+          body: fakeBody,
+          cookie: cookieJar,
+          getElementById: function () { return null; },
+          querySelector: function () { return null; },
+          querySelectorAll: function () { return []; }
+        };
+      }
+
+      var keys = Object.keys(scopeVars || {}),
+          prologue =
+            'var scrollY = ' + simScrollY + ', pageYOffset = ' + simScrollY + ';\n' +
+            'var innerWidth = 1366, innerHeight = 768, outerWidth = 1366, outerHeight = 820;\n';
+      for (var i = 0; i < keys.length; i++) {
+        prologue += 'var ' + keys[i] + ' = ' + JSON.stringify(scopeVars[keys[i]]) + ';\n';
+      }
+
+      var runner = new Function(
+        'location',
+        'document',
+        'navigator',
+        'screen',
+        prologue +
+        String(jsCode) + '\n;' +
+        'return { r: (typeof __r !== "undefined" ? __r : undefined), jscd: (typeof jscd !== "undefined" ? jscd : null) };'
+      );
+      var out = runner.call(pageWin, fakeLocation, fakeDocument, fakeNavigator, fakeScreen);
+      return { ok: true, value: out.r, jscd: out.jscd || scopeVars.jscd };
+    } catch (e) {
+      var parsedFallback = fallbackParseJscdChallenge(jsCode, scopeVars.jscd);
+      return {
+        ok: false,
+        err: e && e.message ? e.message : String(e),
+        jscd: parsedFallback
+      };
+    }
   }
 
   function detectBrowser() {
@@ -2802,6 +2912,10 @@
 
           var extractedCode = stripHtml(data.html || data.code || data.password || '');
           if (extractedCode) {
+            if (/^-\d+$/.test(extractedCode) || extractedCode.length < 3) {
+              setStatus('⊘ Widget trả về mã lỗi (' + extractedCode + ') — thử widget khác…', true, 'warn');
+              return null;
+            }
             if (!isCodeMatchingPagePrefix(extractedCode)) {
               setStatus('⊘ Mã không khớp tiền tố — thử widget khác…', true, 'warn');
               return null;
