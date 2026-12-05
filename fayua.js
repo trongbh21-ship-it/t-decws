@@ -1767,8 +1767,59 @@
     return { ok: false, status: lastStatus, err: lastErr, cfBlocked: cfBlocked };
   }
 
-  var TLDS = ['com.vn','net.vn','edu.vn','org.vn','gov.vn','info.vn','pro.vn','ac.vn','health.vn','name.vn','co.uk','org.uk','com.au','com.sg','com.my','com.ph','co.jp','co.kr','co.id','co.th','com.br','vn','com','net','org','io','info','co','me','xyz','app','dev','top','site','online','store','club','pro','tv','cc','gg','asia','biz','us','uk','ca','de','jp','kr','sg','id','th','my','ph','lat','icu','fun','space','tech','website','lol','click','link','live','news','blog','shop','vip','win','work','world','zone','ai','to','sh','fm','ly','gl','it','es','fr','ru','br','in','au','nl','se','no','pl','cz','ch','at','be','dk','fi','gr','hk','tw','nz','za','mx','ar','cl','pe','ve','ua','ro','hu','tr','sa','ae','pk','bd','lk','np','mm','kh','la','bn','mobi','name','page','life','today','cloud','digital','media','network','systems','solutions','services','games','game','apk','download'],
-      TLD_MAP = {};
+  var TLDS = [
+    // Tên miền Việt Nam & quốc tế 2 cấp phổ biến
+    'com.vn','net.vn','edu.vn','org.vn','gov.vn','info.vn','pro.vn','ac.vn','health.vn','name.vn','biz.vn','int.vn',
+    'co.uk','org.uk','me.uk','net.uk','ac.uk','gov.uk','ltd.uk','plc.uk',
+    'com.au','net.au','org.au','edu.au','gov.au','id.au','asn.au',
+    'com.sg','edu.sg','gov.sg','net.sg','org.sg','per.sg',
+    'com.my','net.my','org.my','edu.my','gov.my',
+    'com.ph','net.ph','org.ph','edu.ph','gov.ph',
+    'co.jp','ne.jp','or.jp','ac.jp','ad.jp','ed.jp','go.jp','gr.jp','lg.jp',
+    'co.kr','ne.kr','or.kr','re.kr','pe.kr','go.kr','ac.kr',
+    'co.id','web.id','sch.id','or.id','go.id','ac.id','biz.id','my.id',
+    'co.th','in.th','ac.th','go.th','or.th','net.th',
+    'com.br','net.br','org.br','gov.br','edu.br','art.br','blog.br','dev.br','app.br',
+    'com.tw','org.tw','net.tw','edu.tw','gov.tw','idv.tw','game.tw','club.tw',
+    'com.hk','org.hk','net.hk','edu.hk','gov.hk','idv.tw',
+    'co.in','net.in','org.in','gen.in','firm.in','ind.in','ac.in','edu.in','res.in','gov.in',
+    'com.mx','org.mx','net.mx','edu.mx','gob.mx',
+    'com.ar','net.ar','org.ar','gob.ar','edu.ar',
+    'com.tr','net.tr','org.tr','biz.tr','info.tr','web.tr','gen.tr',
+    'com.ua','net.ua','org.ua','in.ua','co.ua','kiev.ua',
+    'co.za','org.za','net.za','web.za','gov.za',
+    'co.nz','net.nz','org.nz','govt.nz','ac.nz','geek.nz','kiwi.nz',
+
+    // Toàn bộ đuôi 1 cấp (gTLD, nTLD, ccTLD) thông dụng & hay dùng làm site vệ tinh/SEO/Game/Blog
+    'vn','com','net','org','edu','gov','mil','int','info','biz','name','pro','mobi','coop','aero','museum','jobs','travel','tel','cat','asia','post','xxx',
+    'io','co','me','tv','cc','gg','ws','bz','nu','tk','ml','ga','cf','gq','to','sh','fm','am','ly','gl','vc','sc','lc','ag','ai','im','je','ac','cx','gs','ms','nf','pn','sx','tc','vg','ky','bm','gi','fk','fo','gl','li','lu','mc','sm','va','ad',
+    'app','dev','web','site','online','store','shop','tech','blog','news','live','life','world','today','space','cloud','digital','media','network','systems','solutions','services','agency','studio','design','art','ink','wiki','page','press','report','review','reviews','guide','tips','help','support','center','zone','hub','link','click','lat','icu','fun','xyz','top','vip','win','work','club','lol','host','pw','uno','cfd','sbs','cyou','bond','rest','hair','skin','quest','boats','autos','yachts','bet','land','bid','trade','webcam','stream','download','racing','party','science','date','faith','loan','men','accountant','cricket','review','win',
+    'game','games','play','casino','poker','bingo','lotto','slot','slots','betting','sport','sports','football','soccer','golf','tennis','run','fit','yoga','gym','health','care','clinic','dental','doctor','hospital','med','pharmacy','bio','organic','eco','green','earth','energy','solar',
+    'academy','school','college','university','institute','courses','study','training','education','degree','mba','phd','science','research',
+    'money','cash','coin','coins','crypto','token','finance','financial','fund','funds','capital','invest','investment','bank','banking','credit','loans','mortgage','insure','insurance','tax','accountants','trading','forex','exchange','markets','pay','wallet',
+    'sale','deals','discount','coupons','promo','market','markets','shopping','boutique','fashion','style','clothing','shoes','watch','watches','jewelry','diamonds','luxury','gold','beauty','makeup','salon','spa','gifts','toys','florist','flowers','pet','pets','dog','cat','horse',
+    'food','eat','pizza','cafe','coffee','bar','pub','beer','wine','vodka','restaurant','catering','kitchen','cooking','recipes','menu','diet','fitness',
+    'home','house','homes','apartments','condos','villas','properties','property','estate','realestate','land','lease','rent','rentals','build','builders','construction','contractors','plumbing','repair','cleaning','furniture','lighting','garden','farm',
+    'car','cars','auto','autos','motorcycles','bike','taxi','limo','cab','flights','cruises','vacations','holiday','holidays','tours','hotel','hotels','resort','camp','tickets','events','show','theater','movie','film','video','tv','radio','audio','music','band','dance','photo','photography','photos','pics','gallery','graphics','camera',
+    'book','books','author','read','library','magazine','publishing','editorial','forum','community','social','chat','talk','dating','singles','love','wedding','bridal','family','baby','kids','mom','dad',
+    'law','legal','attorney','lawyer','llc','ltd','inc','corp','company','enterprises','holdings','group','partners','associates','consulting','management','marketing','ventures','industries','engineering','software','data','analytics','security','safe','codes','domains','email','hosting','server','storage','tools','works','expert','guru','ninja','rocks','cool','best','plus','pro','max','one','first','prime','direct','express','fast','now','go','run','get','buy','sell','free','open','new','next','future','global','international','city','town','place','spot','box','camp','cards','care','careers','center','ceo','cheap','church','claims','cleaning','clinic','clothing','coach','codes','coffee','college','community','company','computer','condos','construction','consulting','contact','contractors','cooking','cool','country','coupons','courses','credit','creditcard','cricket','cruises','dance','dating','deals','degree','delivery','democrat','dental','dentist','diamonds','digital','direct','directory','discount','doctor','dog','domains','download','education','email','energy','engineer','engineering','enterprises','equipment','estate','events','exchange','expert','exposed','express','fail','faith','family','fan','fans','farm','fashion','feedback','film','finance','financial','fish','fishing','fitness','flights','florist','flowers','fly','foo','football','forsale','foundation','free','fun','fund','furniture','futbol','fyi','gallery','game','games','garden','gift','gifts','gives','glass','global','gold','golf','graphics','gratis','green','gripe','group','guide','guitars','guru','hair','haus','health','healthcare','help','here','hiphop','hockey','holdings','holiday','home','homes','horse','hospital','host','hosting','hot','hotels','house','how','icu','immobilien','industries','ink','institute','insure','international','investments','irish','jewelry','juegos','kaufen','kim','kitchen','kiwi','land','lat','law','lawyer','lease','legal','lgbt','life','lighting','limited','limo','link','live','loan','loans','lol','london','love','ltd','ltda','luxe','luxury','maison','makeup','management','market','marketing','markets','mba','media','memorial','men','menu','miami','moda','moe','mom','money','monster','mortgage','motorcycles','movie','navy','network','new','news','ninja','nyc','observer','okinawa','one','online','ooo','organic','partners','parts','party','pay','pet','pharmacy','photo','photography','photos','pics','pictures','pink','pizza','place','plumbing','plus','poker','porn','press','productions','properties','property','protection','pub','qpon','quest','racing','realty','recipes','red','rehab','reise','reisen','rent','rentals','repair','report','republican','rest','restaurant','review','reviews','rich','rip','rocks','rodeo','room','run','ryukyu','safe','sale','salon','sarl','save','school','schule','science','security','select','services','sex','sexy','shiksha','shoes','shop','shopping','show','singles','site','ski','skin','sky','soccer','social','software','solar','solutions','soy','spa','space','sport','spot','srl','storage','store','stream','studio','study','style','sucks','supplies','supply','support','surf','surgery','systems','tattoo','tax','taxi','team','tech','technology','tennis','theater','theatre','tickets','tienda','tips','tires','today','tokyo','tools','top','tours','town','toys','trade','trading','training','tube','university','uno','vacations','vegas','ventures','vet','viajes','video','villas','vin','vip','vision','vodka','vote','voting','voto','voyage','watch','webcam','website','wedding','wiki','win','wine','work','works','world','wtf','xyz','yoga','yokohama','zone',
+
+    // Toàn bộ mã quốc gia 2 ký tự (ISO 3166-1 alpha-2)
+    'ad','ae','af','ag','ai','al','am','ao','aq','ar','as','at','au','aw','ax','az',
+    'ba','bb','bd','be','bf','bg','bh','bi','bj','bl','bm','bn','bo','bq','br','bs','bt','bv','bw','by','bz',
+    'ca','cc','cd','cf','cg','ch','ci','ck','cl','cm','cn','co','cr','cu','cv','cw','cx','cy','cz',
+    'de','dj','dk','dm','do','dz','ec','ee','eg','eh','er','es','et','eu',
+    'fi','fj','fk','fm','fo','fr','ga','gb','gd','ge','gf','gg','gh','gi','gl','gm','gn','gp','gq','gr','gs','gt','gu','gw','gy',
+    'hk','hm','hn','hr','ht','hu','id','ie','il','im','in','io','iq','ir','is','it','je','jm','jo','jp',
+    'ke','kg','kh','ki','km','kn','kp','kr','kw','ky','kz','la','lb','lc','li','lk','lr','ls','lt','lu','lv','ly',
+    'ma','mc','md','me','mf','mg','mh','mk','ml','mm','mn','mo','mp','mq','mr','ms','mt','mu','mv','mw','mx','my','mz',
+    'na','nc','ne','nf','ng','ni','nl','no','np','nr','nu','nz','om',
+    'pa','pe','pf','pg','ph','pk','pl','pm','pn','pr','ps','pt','pw','py','qa',
+    're','ro','rs','ru','rw','sa','sb','sc','sd','se','sg','sh','si','sj','sk','sl','sm','sn','so','sr','ss','st','su','sv','sx','sy','sz',
+    'tc','td','tf','tg','th','tj','tk','tl','tm','tn','to','tr','tt','tv','tw','tz',
+    'ua','ug','uk','um','us','uy','uz','va','vc','ve','vg','vi','vn','vu','wf','ws','ye','yt','za','zm','zw'
+  ],
+  TLD_MAP = {};
   for (var i = 0; i < TLDS.length; i++) TLD_MAP[TLDS[i]] = true;
 
   var IGNORE_DOMAINS = /^(?:www\.)?(?:google\.[a-z.]+|link4m\.[a-z.]+|ocr\.space|api\.ocr\.space|gstatic\.com|googleapis\.com|googleusercontent\.com|cloudflare\.com|youtube\.com|youtu\.be|facebook\.com|fb\.com|chrome\.google\.com|android\.com|apple\.com|microsoft\.com|w3\.org|schema\.org|example\.com)$/i;
@@ -1821,6 +1872,11 @@
             rxStr = '^' + raw.split(/\*+/).map(function (s) {
               return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
             }).join('[a-z0-9.-]+') + '$';
+        // Tự động nạp thêm TLD từ mask vào TLD_MAP nếu chưa có (vd: .fit, .sbs, .xyz...)
+        var sufClean = suffix.replace(/^\./, '');
+        if (sufClean && /^[a-z]{2,}(?:\.[a-z]{2,})?$/.test(sufClean)) {
+          TLD_MAP[sufClean] = true;
+        }
         try {
           res.masks.push({ raw: raw, prefix: prefix, suffix: suffix, regex: new RegExp(rxStr, 'i') });
         } catch (e) {}
@@ -1963,7 +2019,7 @@
           var w = img.naturalWidth || img.width || 600,
               h = img.naturalHeight || img.height || 150,
               variants = [],
-              scale = w < 900 ? 2 : 1,
+              scale = w < 1400 ? 3 : 2,
               cv1 = document.createElement('canvas');
           cv1.width = Math.round(w * scale);
           cv1.height = Math.round(h * scale);
@@ -1972,23 +2028,23 @@
           ctx1.fillRect(0, 0, cv1.width, cv1.height);
           ctx1.imageSmoothingEnabled = true;
           ctx1.imageSmoothingQuality = 'high';
-          try { ctx1.filter = 'contrast(1.25) brightness(1.02)'; } catch (e) {}
+          try { ctx1.filter = 'contrast(1.35) brightness(1.04)'; } catch (e) {}
           ctx1.drawImage(img, 0, 0, cv1.width, cv1.height);
-          variants.push(cv1.toDataURL('image/jpeg', 0.92));
+          variants.push(cv1.toDataURL('image/jpeg', 0.94));
 
           if (h >= 70) {
-            var cropH = Math.round(h * 0.6),
+            var cropH = Math.round(h * 0.75),
                 cv2 = document.createElement('canvas');
-            cv2.width = Math.round(w * 2.5);
-            cv2.height = Math.round(cropH * 2.5);
+            cv2.width = Math.round(w * 3);
+            cv2.height = Math.round(cropH * 3);
             var ctx2 = cv2.getContext('2d');
             ctx2.fillStyle = '#ffffff';
             ctx2.fillRect(0, 0, cv2.width, cv2.height);
             ctx2.imageSmoothingEnabled = true;
             ctx2.imageSmoothingQuality = 'high';
-            try { ctx2.filter = 'grayscale(1) contrast(1.6) brightness(1.05)'; } catch (e) {}
+            try { ctx2.filter = 'grayscale(1) contrast(1.75) brightness(1.05)'; } catch (e) {}
             ctx2.drawImage(img, 0, 0, w, cropH, 0, 0, cv2.width, cv2.height);
-            variants.push(cv2.toDataURL('image/jpeg', 0.92));
+            variants.push(cv2.toDataURL('image/jpeg', 0.94));
           }
           variants.push(dataUrl);
           resolve(variants);
@@ -2104,8 +2160,14 @@
     var masks = taskInfo && taskInfo.masks ? taskInfo.masks : [],
         cleaned = String(ocrText)
           .replace(/https?\s*:\s*\/\s*\//gi, 'https://')
-          .replace(/([a-z0-9])\s*[,\uff0c]\s*(com\.vn|net\.vn|edu\.vn|org\.vn|vn|com|net|org|io|info|co|me|xyz|app|dev|top|site|online|store|club|pro|tv|cc|gg|asia|biz)\b/gi, '$1.$2')
-          .replace(/([a-z0-9])\s*\.\s*(com\.vn|net\.vn|edu\.vn|org\.vn|vn|com|net|org|io|info|co|me|xyz|app|dev|top|site|online|store|club|pro|tv|cc|gg|asia|biz)\b/gi, '$1.$2'),
+          .replace(/([a-z0-9])\s*[,\uff0c·•]\s*([a-z]{2,15}(?:\.[a-z]{2,6})?)\b/gi, function (_, hostPart, extPart) {
+            var extLow = extPart.toLowerCase();
+            return TLD_MAP[extLow] ? (hostPart + '.' + extLow) : (_);
+          })
+          .replace(/([a-z0-9])\s*\.\s*([a-z]{2,15}(?:\.[a-z]{2,6})?)\b/gi, function (_, hostPart, extPart) {
+            var extLow = extPart.toLowerCase();
+            return TLD_MAP[extLow] ? (hostPart + '.' + extLow) : (_);
+          }),
         candidates = {};
 
     function addCandidate(rawDom, baseScore) {
@@ -2170,7 +2232,21 @@
       if (!best || candidates[d].score > best.score) best = candidates[d];
     }
     if (!best) return null;
-    if (requireMaskMatch && masks.length > 0 && best.score < 500) return null;
+
+    if (requireMaskMatch && masks.length > 0 && best.score < 500) {
+      for (var mIdx = 0; mIdx < masks.length; mIdx++) {
+        var mkItem = masks[mIdx];
+        var mPre = (mkItem.prefix || '').toLowerCase();
+        var mSuf = (mkItem.suffix || '').toLowerCase();
+        if (mPre && best.domain.indexOf(mPre) === 0 && mSuf && isValidDomain(best.domain)) {
+          return best.domain;
+        }
+        if (mSuf && best.domain.slice(-mSuf.length) === mSuf && isValidDomain(best.domain)) {
+          return best.domain;
+        }
+      }
+      if (best.score < 40) return null;
+    }
     return best.domain;
   }
 
