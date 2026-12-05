@@ -1,31 +1,3 @@
-// ==UserScript==
-// @name         Bypass VIP - Link4m Ultimate (Gzu Bypass)
-// @namespace    http://tampermonkey.net/
-// @version      4.5
-// @author       Gzu Bypass
-// @description  Tự động OCR ảnh, giải Widget API 2 bước, tự dán mã & lấy link đích trên mọi tên miền Link4m
-// @match        *://link4m.com/*
-// @match        *://*.link4m.com/*
-// @match        *://link4m.net/*
-// @match        *://*.link4m.net/*
-// @match        *://link4m.org/*
-// @match        *://*.link4m.org/*
-// @match        *://link4m.co/*
-// @match        *://*.link4m.co/*
-// @match        *://s1.link4m.app/*
-// @match        *://*.link4m.app/*
-// @grant        GM_xmlhttpRequest
-// @grant        GM.xmlHttpRequest
-// @grant        GM_getValue
-// @grant        GM_setValue
-// @grant        GM_setClipboard
-// @grant        GM_openInTab
-// @grant        GM_info
-// @grant        unsafeWindow
-// @connect      *
-// @run-at       document-end
-// @noframes
-// ==/UserScript==
 (function () {
   'use strict';
   if (window.__BYPASS_VIP_V4_LOADED) return;
